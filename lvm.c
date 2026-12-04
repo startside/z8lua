@@ -44,6 +44,14 @@ static int luaV_is_env_table (LClosure *cl, int pc, int b) {
 }
 
 
+/*
+** True when a GETTABUP upvalue is named _ENV.
+*/
+static int luaV_is_env_name (TString *name) {
+  return name != NULL && strcmp(getstr(name), LUA_ENV) == 0;
+}
+
+
 static void luaV_sandbox_getfallback (lua_State *L, StkId val, const TValue *key) {
   if (!ttisstring(key))
     return;
@@ -662,23 +670,24 @@ void luaV_execute (lua_State *L) {
       vmcase(OP_GETTABUP,
         int b = GETARG_B(i);
         Protect(luaV_gettable(L, cl->upvals[b]->v, RKC(i), ra));
-        // When _ENV is the function upvalue, fall back to the cart sandbox for globals
-        // (e.g. for _ENV override in for loops). See OP_GETTABLE for shadowed _ENV locals.
-        if (ttisnil(ra))
+        ra = RA(i);  /* the call may have moved the stack */
+        // When the upvalue is _ENV, fall back to the cart sandbox for globals
+        // (e.g. _ENV assigned a table, as in Ex-Terra). Any other upvalue is a
+        // plain table: a missing field stays nil (e.g. entity.dd, where entity
+        // is an upvalue). See OP_GETTABLE for shadowed _ENV locals.
+        if (ttisnil(ra) && luaV_is_env_name(cl->p->upvalues[b].name))
           luaV_sandbox_getfallback(L, ra, RKC(i));
       )
       vmcase(OP_GETTABLE,
-        StkId rb = RB(i);
         int pc = pcRel(ci->u.l.savedpc, cl->p);
         int b = GETARG_B(i);
-        Protect(luaV_gettable(L, rb, RKC(i), ra));
+        Protect(luaV_gettable(L, RB(i), RKC(i), ra));
+        ra = RA(i);  /* the call may have moved the stack */
         // When _ENV is overridden (local/param/for-loop), lookups use OP_GETTABLE.
         // Fall back to the cart sandbox only for _ENV-indexed globals, not field access
-        // (e.g. entity.dd must stay nil when missing, not resolve to a global named dd).
-        if (ttisnil(ra) && ttisstring(RKC(i)) &&
-            (luaV_is_env_table(cl, pc, b) ||
-             (ttistable(rb) && cl->nupvalues > 0 && ttistable(cl->upvals[0]->v) &&
-              hvalue(rb) == hvalue(cl->upvals[0]->v))))
+        // (e.g. entity.dd must stay nil when missing, not resolve to a global named dd,
+        // even when entity holds the same table as the function's first upvalue).
+        if (ttisnil(ra) && ttisstring(RKC(i)) && luaV_is_env_table(cl, pc, b))
           luaV_sandbox_getfallback(L, ra, RKC(i));
       )
       vmcase(OP_SETTABUP,
