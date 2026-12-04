@@ -268,15 +268,15 @@ static int pico8_tonum(lua_State *l) {
 }
 
 static int pico8_chr(lua_State *l) {
-    // PICO-8 peek returns at most 8192 values and I have observed at least one cart
-    // that approaches this limit. I think this is a decent buffer size
-    char s[8192];
-    size_t numargs = lua_gettop(l);
-    if (numargs > sizeof(s)) numargs = sizeof(s);
-    for (size_t i = 0; i < numargs; i++) {
-        s[i] = (char)(uint8_t)lua_tonumber(l, i + 1);
+    // any number of arguments: carts pass peek()'s whole result, which may be
+    // longer than 8192 values (one byte per argument)
+    int numargs = lua_gettop(l);
+    luaL_Buffer b;
+    luaL_buffinit(l, &b);
+    for (int i = 1; i <= numargs; i++) {
+        luaL_addchar(&b, (char)(uint8_t)lua_tonumber(l, i));
     }
-    lua_pushlstring(l, s, numargs);
+    luaL_pushresult(&b);
     return 1;
 }
 
