@@ -1283,6 +1283,26 @@ static void labelstat (LexState *ls, TString *label, int line) {
 }
 
 
+/* end of a short IF or WHILE body: 1 if it ended there, 0 if an EOL was expected.
+   The EOL also ends any short IF or WHILE it is nested in: only the outermost eats it */
+static int short_end (LexState *ls) {
+  ls->shortdepth--;
+  if (ls->t.token == TK_EOS)
+    luaX_next(ls);  /* eat EOS */
+  else if (ls->t.token == TK_EOL) {
+    if (ls->shortdepth == 0)
+      luaX_next(ls);  /* eat EOL */
+  }
+  else if (block_follow(ls, 1)) {
+    if (ls->shortdepth == 0)
+      ls->emiteol = 0;  /* close the short IF or WHILE */
+  }
+  else
+    return 0;
+  return 1;
+}
+
+
 static void whilestat (LexState *ls, int line) {
   /* whilestat -> WHILE cond DO block END */
   FuncState *fs = ls->fs;
@@ -1296,19 +1316,17 @@ static void whilestat (LexState *ls, int line) {
   enterblock(fs, &bl, 1);
   int short_while = ls->t.token != TK_DO && ls->t.token != TK_EOS
                  && ls->braces == 0 && line == ls->linenumber;
-  if (short_while)
+  if (short_while) {
     ls->emiteol = 1;
+    ls->shortdepth++;
+  }
   else
     checknext(ls, TK_DO);
   block(ls);
   luaK_jumpto(fs, whileinit);
   if (!short_while)
     check_match(ls, TK_END, TK_WHILE, line);
-  else if (ls->t.token == TK_EOL || ls->t.token == TK_EOS)
-    luaX_next(ls);  /* eat EOL or EOS */
-  else if (block_follow(ls, 1))
-    ls->emiteol = 0;  /* close the short WHILE */
-  else
+  else if (short_end(ls) == 0)
     check_match(ls, TK_EOL, TK_WHILE, line);  /* we expected EOL */
   leaveblock(fs);
   luaK_patchtohere(fs, condexit);  /* false conditions finish the loop */
@@ -1450,8 +1468,10 @@ static int test_then_block (LexState *ls, int *escapelist) {
   expr(ls, &v);  /* read condition */
   short_if &= ls->t.token != TK_THEN && ls->t.token != TK_DO && ls->t.token != TK_EOS
            && ls->braces <= 0 && line == ls->linenumber;
-  if (short_if)
+  if (short_if) {
     ls->emiteol = 1;
+    ls->shortdepth++;
+  }
   else {
     /* PICO-8 allows 'do' as an alternative to 'then' in if statements */
     if (!testnext(ls, TK_THEN) && !testnext(ls, TK_DO))
@@ -1495,14 +1515,8 @@ static void ifstat (LexState *ls, int line) {
     block(ls);  /* `else' part */
   if (!short_if)
     check_match(ls, TK_END, TK_IF, line);
-  else {
-    if (ls->t.token == TK_EOL || ls->t.token == TK_EOS)
-      luaX_next(ls);  /* eat EOL or EOS */
-    else if (block_follow(ls, 1))
-      ls->emiteol = 0;  /* close the short IF */
-    else
-      check_match(ls, TK_EOL, TK_IF, line);  /* we expected EOL */
-  }
+  else if (short_end(ls) == 0)
+    check_match(ls, TK_EOL, TK_IF, line);  /* we expected EOL */
   luaK_patchtohere(fs, escapelist);  /* patch escape list to 'if' end */
 }
 
@@ -1639,7 +1653,8 @@ static void shortprint (LexState *ls, expdesc *f) {
 
   /* PICO-8: removed check for EOL so it can be used as an expression */
   /* if (!testnext(ls, TK_EOS)) check_match(ls, TK_EOL, '?', line); */
-  testnext(ls, TK_EOL);
+  if (ls->shortdepth == 0)  /* in a short IF or WHILE, the EOL ends it too */
+    testnext(ls, TK_EOL);
 
   int base, nparams;
   lua_assert(f->k == VNONRELOC);
