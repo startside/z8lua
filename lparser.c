@@ -1512,8 +1512,16 @@ static void ifstat (LexState *ls, int line) {
   int short_if = test_then_block(ls, &escapelist);  /* IF cond THEN block */
   while (ls->t.token == TK_ELSEIF && (!short_if || ls->linenumber == line))
     test_then_block(ls, &escapelist);  /* ELSEIF cond THEN block */
-  if ((!short_if || ls->linenumber == line) && testnext(ls, TK_ELSE))
-    block(ls);  /* `else' part */
+  if ((!short_if || ls->linenumber == line) && testnext(ls, TK_ELSE)) {
+    if (short_if) {  /* `else' part (current line only, as the `then' part) */
+      BlockCnt bl;
+      enterblock(fs, &bl, 0);
+      shortif_statlist(ls, line);
+      leaveblock(fs);
+    }
+    else
+      block(ls);  /* `else' part */
+  }
   if (!short_if)
     check_match(ls, TK_END, TK_IF, line);
   else {
