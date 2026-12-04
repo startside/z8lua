@@ -575,6 +575,27 @@ void luaV_finishOp (lua_State *L) {
 #define vmcase(l,b)	case l: {b}  break;
 #define vmcasenb(l,b)	case l: {b}		/* nb = no break */
 
+/*
+** PICO-8 keeps its API reachable when a cart points _ENV at a table of its own
+** (see OP_GETTABUP). Only a variable named _ENV falls back to the sandbox: any
+** other table read that finds nothing gives nil, as in Lua.
+*/
+static int isenvname (TString *name) {
+  return name != NULL && strcmp(getstr(name), LUA_ENV) == 0;
+}
+
+static void sandboxfallback (lua_State *L, const TValue *key, StkId ra) {
+  Table *reg = hvalue(&G(L)->l_registry);
+  TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
+  const TValue *sandbox = luaH_getstr(reg, sandboxKey);
+  if (ttistable(sandbox)) {
+    const TValue *sandboxRes = luaH_get(hvalue(sandbox), key);
+    if (!ttisnil(sandboxRes)) {
+      setobj2s(L, ra, sandboxRes);
+    }
+  }
+}
+
 //turn off optimizations for this method.
 //OP_FORLOOP doesn't correctly detect wrapping in certain cases if optimization is on and aggressive
 #if __clang__
@@ -637,6 +658,7 @@ void luaV_execute (lua_State *L) {
       vmcase(OP_GETTABUP,
         int b = GETARG_B(i);
         Protect(luaV_gettable(L, cl->upvals[b]->v, RKC(i), ra));
+        ra = RA(i);  /* the call may have moved the stack */
         // ATTN: I don't think this is actually what PICO-8 does, but I'm not sure
         // what PICO-8 is actually doing, and this appears to make carts compatible.
         // Essentially the behavior I observed in Ex-Terra was that the _ENV was modified
@@ -645,32 +667,20 @@ void luaV_execute (lua_State *L) {
         // an allowlist or something. Again, not really sure, don't really love this 
         // solution, but I guess it works for now.
         // Note that this was observed in Jan 2026, PICO-8 version 0.2.7, Ex-Terra dated 2024-09-23 fucntion called draw_gbullets_old
-        if (ttisnil(ra) && ttisstring(RKC(i))) {
-          Table *reg = hvalue(&G(L)->l_registry);
-          TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
-          const TValue *sandbox = luaH_getstr(reg, sandboxKey);
-          if (ttistable(sandbox)) {
-            const TValue *sandboxRes = luaH_get(hvalue(sandbox), RKC(i));
-            if (!ttisnil(sandboxRes)) {
-              setobj2s(L, ra, sandboxRes);
-            }
-          }
-        }
+        if (ttisnil(ra) && ttisstring(RKC(i)) &&
+            isenvname(cl->p->upvalues[b].name))
+          sandboxfallback(L, RKC(i), ra);
       )
       vmcase(OP_GETTABLE,
         Protect(luaV_gettable(L, RB(i), RKC(i), ra));
-        // When _ENV is overridden (e.g., in a for loop), lookups use OP_GETTABLE instead of OP_GETTABUP
-        // We need to check the sandbox fallback here as well
-        if (ttisnil(ra) && ttisstring(RKC(i)) && ttistable(RB(i))) {
-          Table *reg = hvalue(&G(L)->l_registry);
-          TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
-          const TValue *sandbox = luaH_getstr(reg, sandboxKey);
-          if (ttistable(sandbox)) {
-            const TValue *sandboxRes = luaH_get(hvalue(sandbox), RKC(i));
-            if (!ttisnil(sandboxRes)) {
-              setobj2s(L, ra, sandboxRes);
-            }
-          }
+        ra = RA(i);  /* the call may have moved the stack */
+        // When _ENV is a local (e.g. `for _ENV in all(t)`), lookups use OP_GETTABLE instead of OP_GETTABUP
+        // We need to check the sandbox fallback here as well, for that local only
+        if (ttisnil(ra) && ttisstring(RKC(i))) {
+          const char *vn = luaF_getlocalname(cl->p, GETARG_B(i) + 1,
+                                             pcRel(ci->u.l.savedpc, cl->p));
+          if (vn && strcmp(vn, LUA_ENV) == 0)
+            sandboxfallback(L, RKC(i), ra);
         }
       )
       vmcase(OP_SETTABUP,
