@@ -11,6 +11,7 @@
 //
 
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 
 #define lpico8lib_c
