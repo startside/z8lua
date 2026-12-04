@@ -1,23 +1,20 @@
 # z8lua
 
-This is a fork of Lua that implements the [PICO-8](https://www.lexaloffle.com/pico-8.php)
-dialect and adds useful features for emulator implementations.
+This is a fork of Lua 5.2 that implements the [PICO-8](https://www.lexaloffle.com/pico-8.php)
+dialect and adds useful features for emulator implementations. It was written by Samuel Hocevar
+([samhocevar/z8lua](https://github.com/samhocevar/z8lua)), forked by Jon Bell for
+[fake-08](https://github.com/jtothebell/fake-08) ([jtothebell/z8lua](https://github.com/jtothebell/z8lua)),
+and this fork is the Lua of side-08, a fork of fake-08 that runs PICO-8 carts in WebAssembly.
 
 ### Branches
 
-The main `zepto8` branch is a composite branch built from several feature branches. Please
-try to submit patches and PRs against the corresponding feature branch instead of `zepto8`.
-
-There are three main feature branches:
-
- - `pico8`: this is a “clean” branch that only implements the PICO-8 syntax and type system,
-   with no extra fancy features; a good start if you’re writing your own emulator.
- - `eris`: a branch imported from the [eris persistence patch](https://github.com/fnuecke/eris)
-   with bug fixes and improvements ([my pull requests have received little attention so
-   far](https://github.com/fnuecke/eris/pulls)); this library provides serialisable snapshots
-   of the Lua state (quite useful for emulators).
- - `oua`: experimental branch allowing to switch on-the-fly to zero-based indices in Lua, using
-   the `base(0)` function and back with `base(1)`. I call this the **Oua** language.
+ - `side-08-next`: the branch side-08 uses. It is jtothebell's `z8lua-3ds-switch`, the branch
+   fake-08 takes its Lua from, with side-08's own fixes on top, as few as possible.
+ - `side-08`: side-08's earlier branch, on an older `z8lua-3ds-switch`. Kept so that side-08's
+   earlier commits still find the Lua they were built with; nothing new goes there.
+ - `z8lua-3ds-switch` and the other branches (`master`, `pico8`, `eris`, `oua`, `zepto8`, …):
+   copies of jtothebell's branches, as he has them, which include Samuel Hocevar's feature
+   branches. They are not changed here.
 
 ## PICO-8 features
 
